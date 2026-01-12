@@ -23,35 +23,37 @@ function verifySlackRequest(req: NextRequest, body: string) {
     .digest("hex");
 
   const expected = `v0=${hmac}`;
-  return crypto.timingSafeEqual(
-    Buffer.from(expected),
-    Buffer.from(signature)
-  );
+
+  try {
+    return crypto.timingSafeEqual(
+      Buffer.from(expected),
+      Buffer.from(signature)
+    );
+  } catch {
+    return false;
+  }
 }
 
 export async function POST(req: NextRequest) {
   const body = await req.text();
-
-  if (!verifySlackRequest(req, body)) {
-    return new NextResponse("Invalid signature", { status: 401 });
-  }
-
   const payload = JSON.parse(body);
 
-  // URL verification handshake
+  // 🔐 Slack URL verification handshake (no signature enforcement here)
   if (payload.type === "url_verification") {
     return NextResponse.json({ challenge: payload.challenge });
   }
 
-  // We only care about messages in channels
+  // 🔒 All real events must be verified
+  if (!verifySlackRequest(req, body)) {
+    return new NextResponse("Invalid signature", { status: 401 });
+  }
+
   if (payload.type === "event_callback") {
     const event = payload.event;
 
-    // Ignore bot messages that are NOT GitHub’s
     if (event.type === "message" && !event.subtype && event.text) {
       const text = event.text.toLowerCase();
 
-      // Heuristic: GitHub issue creation messages usually contain "opened a new issue"
       if (text.includes("opened a new issue")) {
         await slack.chat.postMessage({
           channel: event.channel,
